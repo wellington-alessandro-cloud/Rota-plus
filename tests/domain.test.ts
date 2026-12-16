@@ -1,0 +1,305 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { carrierColor, detectCarrier } from '../src/domain/carriers';
+import { assignLots, canReorganize, groupByLot, reorganize } from '../src/domain/lots';
+import {
+  addPackage,
+  dailyCount,
+  emptyState,
+  ensureActiveOperation,
+  markDelivered,
+  markProblem,
+  needsValuePrompt,
+  operationSummary,
+  removePackage,
+} from '../src/domain/operation';
+import { groupStops, orderStops, routeDistanceKm } from '../src/domain/route';
+import type { AppState, Pkg } from '../src/domain/types';
+
+function stateWithOperation(): { state: AppState; opId: string } {
+  const { state, operation } = ensureActiveOperation(emptyState());
+  return { state, opId: operation.id };
+}
+
+function add(
+  state: AppState,
+  opId: string,
+  code: string,
+  carrier: string,
+  valueCents?: number,
+  address = `Rua ${code}, 100`,
+) {
+  return addPackage(state, opId, {
+    code,
+    carrier,
+    address,
+    neighborhood: 'Centro',
+    city: 'Joinville',
+    size: 'P',
+    valueCents,
+  });
+}
+
+function pkg(partial: Partial<Pkg> & { id: string; code: string }): Pkg {
+  return {
+    carrier: 'Amazon',
+    address: `Rua ${partial.code}, 100`,
+    neighborhood: 'Centro',
+    city: 'Joinville',
+    size: 'P',
+    valueCents: 800,
+    status: 'pending',
+    countedInLimit: false,
+    createdAt: new Date().toISOString(),
+    ...partial,
+  };
+}
+
+describe('limite diário do plano grátis', () => {
+  it('bloqueia o 51º pacote do dia somando operações', () => {
+    let { state, opId } = stateWithOperation();
+    for (let i = 1; i <= 50; i += 1) {
+      const r = add(state, opId, `PKG${i}`, 'Amazon', i === 1 ? 800 : undefined);
+      assert.equal(r.ok, true, `pacote ${i} deveria entrar`);
+      if (r.ok) state = r.state;
+    }
+    assert.equal(dailyCount(state), 50);
+    const blocked = add(state, opId, 'PKG51', 'Amazon');
+    assert.equal(blocked.ok, false);
+    if (!blocked.ok) assert.equal(blocked.error, 'limit');
+  });
+
+  it('alerta aos 40 e 45 pacotes', () => {
+    let { state, opId } = stateWithOperation();
+    const alerts: string[] = [];
+    for (let i = 1; i <= 46; i += 1) {
+      const r = add(state, opId, `A${i}`, 'Shopee', i === 1 ? 600 : undefined);
+      assert.equal(r.ok, true);
+      if (r.ok) {
+        state = r.state;
+        if (r.alert) alerts.push(`${i}:${r.alert}`);
+      }
+    }
+    assert.deepEqual(alerts, ['40:alert40', '45:alert45']);
+  });
+
+  it('duplicidade não consome limite nem entra de novo', () => {
+    let { state, opId } = stateWithOperation();
+    const first = add(state, opId, 'MLB123', 'Mercado Livre', 950);
+    assert.equal(first.ok, true);
+    if (first.ok) state = first.state;
+    const dup = add(state, opId, 'mlb-123', 'Mercado Livre');
+    assert.equal(dup.ok, false);
+    if (!dup.ok) assert.equal(dup.error, 'duplicate');
+    assert.equal(dailyCount(state), 1);
+  });
+
+  it('remover pacote cadastrado por erro devolve o limite', () => {
+    let { state, opId } = stateWithOperation();
+    const r = add(state, opId, 'X1', 'Amazon', 800);
+    assert.equal(r.ok, true);
+    if (!r.ok) return;
+    state = removePackage(r.state, opId, r.pkg.id);
+    assert.equal(dailyCount(state), 0);
+  });
+
+  it('plano pago de demonstração não tem limite', () => {
+    let { state, opId } = stateWithOperation();
+    state = { ...state, profile: { ...state.profile, plan: 'paid-demo' } };
+    for (let i = 1; i <= 55; i += 1) {
+      const r = add(state, opId, `P${i}`, 'Amazon', i === 1 ? 800 : undefined);
+      assert.equal(r.ok, true);
+      if (r.ok) state = r.state;
+    }
+  });
+});
+
+describe('valor uma vez por transportadora', () => {
+  it('pede valor só no primeiro pacote de cada transportadora', () => {
+    let { state, opId } = stateWithOperation();
+    // 1 Mercado Livre, 2 Amazon, 1 Shopee = 3 caixinhas
+    const semValor = add(state, opId, 'ML1', 'Mercado Livre');
+    assert.equal(semValor.ok, false);
+    if (!semValor.ok) assert.equal(semValor.error, 'needs-value');
+
+    let r = add(state, opId, 'ML1', 'Mercado Livre', 950);
+    assert.equal(r.ok, true);
+    if (r.ok) state = r.state;
+
+    r = add(state, opId, 'AM1', 'Amazon', 825);
+    assert.equal(r.ok, true);
+    if (r.ok) state = r.state;
+
+    // Segundo Amazon entra direto, sem valor e sem interrupção
+    r = add(state, opId, 'AM2', 'Amazon');
+    assert.equal(r.ok, true);
+    if (r.ok) {
+      state = r.state;
+      assert.equal(r.pkg.valueCents, 825);
+    }
+
+    r = add(state, opId, 'SH1', 'Shopee', 600);
+    assert.equal(r.ok, true);
+    if (r.ok) state = r.state;
+
+    const op = state.operations.find((o) => o.id === opId)!;
+    assert.equal(needsValuePrompt(op, 'Amazon'), false);
+    assert.equal(needsValuePrompt(op, 'Loggi'), true);
+  });
+});
+
+describe('lotes e capacidade', () => {
+  it('respeita 10 pacotes e volume 10 por banco, começando no A', () => {
+    const packages = Array.from({ length: 12 }, (_, i) =>
+      pkg({ id: `p${i}`, code: `C${i}`, size: 'M' }),
+    );
+    const assigned = assignLots(packages);
+    const groups = groupByLot(assigned);
+    // M = volume 2 → 5 por banco
+    assert.equal(groups[0].lot, 'A');
+    assert.equal(groups[0].packages.length, 5);
+    assert.equal(groups[0].volumeUsed, 10);
+    assert.equal(groups[0].location, 'Banco do passageiro');
+    assert.equal(assigned[0].lotCode, 'A1');
+    assert.equal(assigned[5].lotCode, 'B1');
+    assert.equal(groups[2].packages.length, 2);
+  });
+
+  it('pacote G não estoura o volume do banco', () => {
+    const packages = [
+      pkg({ id: '1', code: 'G1', size: 'G' }),
+      pkg({ id: '2', code: 'G2', size: 'G' }),
+      pkg({ id: '3', code: 'G3', size: 'G' }),
+      pkg({ id: '4', code: 'P1', size: 'P' }),
+      pkg({ id: '5', code: 'P2', size: 'P' }),
+    ];
+    const assigned = assignLots(packages);
+    // 3+3+3+1 = 10 no A; próximo P vai para o B
+    assert.deepEqual(
+      assigned.map((p) => p.lotCode),
+      ['A1', 'A2', 'A3', 'A4', 'B1'],
+    );
+  });
+
+  it('reorganiza B→A quando o lote A termina', () => {
+    const packages = assignLots(
+      Array.from({ length: 8 }, (_, i) => pkg({ id: `p${i}`, code: `C${i}`, size: 'M' })),
+    );
+    // A: p0..p4, B: p5..p7 — entrega todo o A
+    const afterDelivery = packages.map((p) =>
+      p.lot === 'A' ? { ...p, status: 'delivered' as const } : p,
+    );
+    assert.equal(canReorganize(afterDelivery), true);
+    const pendingIds = afterDelivery.filter((p) => p.status === 'pending').map((p) => p.id);
+    const { packages: reorganized, transitions } = reorganize(afterDelivery, pendingIds);
+    const pending = reorganized.filter((p) => p.status === 'pending');
+    assert.deepEqual(
+      pending.map((p) => p.lotCode),
+      ['A1', 'A2', 'A3'],
+    );
+    assert.deepEqual(
+      transitions.map((t) => `${t.from}→${t.to}`),
+      ['B1→A1', 'B2→A2', 'B3→A3'],
+    );
+  });
+});
+
+describe('paradas e ordenação', () => {
+  it('agrupa pacotes do mesmo endereço em uma parada', () => {
+    const packages = [
+      pkg({ id: '1', code: 'A', carrier: '99 Entregas', address: 'Rua Dona Francisca, 3000', neighborhood: 'Saguaçu' }),
+      pkg({ id: '2', code: 'B', carrier: 'Transportadora local', address: 'rua dona francisca 3000', neighborhood: 'Saguacu' }),
+      pkg({ id: '3', code: 'C', address: 'Rua XV de Novembro, 500' }),
+    ];
+    const stops = groupStops(packages);
+    assert.equal(stops.length, 2);
+    assert.equal(stops[0].packages.length, 2);
+  });
+
+  it('ordena pelo caminho mais curto com coordenadas (NN + 2-opt)', () => {
+    const origin = { lat: 0, lng: 0 };
+    const packages = [
+      pkg({ id: '1', code: 'LONGE', coords: { lat: 0.09, lng: 0 } }),
+      pkg({ id: '2', code: 'PERTO', coords: { lat: 0.01, lng: 0 } }),
+      pkg({ id: '3', code: 'MEIO', coords: { lat: 0.05, lng: 0.01 } }),
+      pkg({ id: '4', code: 'MEIO2', coords: { lat: 0.05, lng: -0.01 } }),
+    ];
+    const { stops, optimized, totalKm } = orderStops(packages, origin);
+    assert.equal(optimized, true);
+    assert.equal(stops[0].packages[0].code, 'PERTO');
+    assert.equal(stops[stops.length - 1].packages[0].code, 'LONGE');
+    const naive = groupStops(packages);
+    assert.ok((totalKm ?? Infinity) <= routeDistanceKm(origin, naive));
+  });
+
+  it('sem coordenadas, mantém ordem manual', () => {
+    const packages = [pkg({ id: '1', code: 'A' }), pkg({ id: '2', code: 'B' })];
+    const { stops, optimized } = orderStops(packages, undefined, [
+      'rua b 100|centro|joinville',
+      'rua a 100|centro|joinville',
+    ]);
+    assert.equal(optimized, false);
+    assert.equal(stops[0].packages[0].code, 'B');
+  });
+});
+
+describe('relatório por transportadora', () => {
+  it('soma só entregues e separa valor não recebido', () => {
+    let { state, opId } = stateWithOperation();
+    const adds: Array<[string, string, number | undefined]> = [
+      ['ML1', 'Mercado Livre', 950],
+      ['AM1', 'Amazon', 825],
+      ['AM2', 'Amazon', undefined],
+      ['SH1', 'Shopee', 600],
+    ];
+    const ids: Record<string, string> = {};
+    for (const [code, carrier, value] of adds) {
+      const r = add(state, opId, code, carrier, value, `Rua ${code}, 10`);
+      assert.equal(r.ok, true);
+      if (r.ok) {
+        state = r.state;
+        ids[code] = r.pkg.id;
+      }
+    }
+    // Amazon AM2 vale 825; ajusta cenário: não entregue de R$ 7,00 via valor próprio
+    state = markDelivered(state, opId, ids.ML1);
+    state = markDelivered(state, opId, ids.AM1);
+    state = markDelivered(state, opId, ids.SH1);
+    const problem = markProblem(state, opId, ids.AM2, 'Cliente ausente', 'file:///foto.jpg');
+    assert.equal(problem.ok, true);
+    if (problem.ok) state = problem.state;
+
+    const op = state.operations.find((o) => o.id === opId)!;
+    const summary = operationSummary(op);
+    assert.equal(summary.delivered, 3);
+    assert.equal(summary.notDelivered, 1);
+    assert.equal(summary.totalReceivedCents, 950 + 825 + 600);
+    assert.equal(summary.notReceivedCents, 825);
+    const amazon = summary.byCarrier.find((r) => r.carrier === 'Amazon')!;
+    assert.equal(amazon.read, 2);
+    assert.equal(amazon.subtotalCents, 825);
+  });
+
+  it('problema exige justificativa e foto', () => {
+    let { state, opId } = stateWithOperation();
+    const r = add(state, opId, 'Z1', 'Amazon', 800);
+    assert.equal(r.ok, true);
+    if (!r.ok) return;
+    state = r.state;
+    assert.equal(markProblem(state, opId, r.pkg.id, '', 'file:///f.jpg').ok, false);
+    assert.equal(markProblem(state, opId, r.pkg.id, 'Cliente ausente', '').ok, false);
+    assert.equal(markProblem(state, opId, r.pkg.id, 'Cliente ausente', 'file:///f.jpg').ok, true);
+  });
+});
+
+describe('transportadora automática', () => {
+  it('detecta padrões conhecidos e cor é estável', () => {
+    assert.equal(detectCarrier('MLB123456'), 'Mercado Livre');
+    assert.equal(detectCarrier('TBA987654321'), 'Amazon');
+    assert.equal(detectCarrier('BR123456789012'), 'Shopee');
+    assert.equal(detectCarrier('AA123456789BR'), 'Correios');
+    assert.equal(detectCarrier('XYZ-QUALQUER'), null);
+    assert.equal(carrierColor('Entrega Rápida'), carrierColor('entrega rápida'));
+  });
+});

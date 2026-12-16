@@ -1,0 +1,86 @@
+{
+  "expo": {
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0E7C3E",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "package": "com.rotaplus.app",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.RECORD_AUDIO"
+      ],
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 1
+    },
+    "icon": "./assets/icon.png",
+    "ios": {
+      "bundleIdentifier": "com.rotaplus.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "O Rota+ usa a câmera para ler o código da etiqueta e fotografar pacote não entregue.",
+        "NSLocationWhenInUseUsageDescription": "O Rota+ usa sua localização para ordenar a rota e mostrar a distância da próxima entrega.",
+        "NSPhotoLibraryUsageDescription": "O Rota+ pode anexar foto da etiqueta ou do local de destino."
+      },
+      "supportsTablet": false,
+      "buildNumber": "1",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
+    },
+    "name": "Rota+",
+    "orientation": "portrait",
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "O Rota+ usa a câmera para ler o código da etiqueta e fotografar pacote não entregue."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "O Rota+ usa sua localização para ordenar a rota e mostrar a distância da próxima entrega."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "O Rota+ usa a câmera para fotografar pacote não entregue.",
+          "photosPermission": "O Rota+ pode anexar foto da etiqueta ou do local de destino."
+        }
+      ]
+    ],
+    "scheme": "rotaplus",
+    "slug": "rota-plus",
+    "splash": {
+      "backgroundColor": "#0E7C3E",
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain"
+    },
+    "userInterfaceStyle": "light",
+    "version": "0.1.0",
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "70420efc-9840-441e-935d-f95009977f6f"
+      }
+    },
+    "owner": "wellington-alessandro",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/70420efc-9840-441e-935d-f95009977f6f"
+    }
+  }
+}

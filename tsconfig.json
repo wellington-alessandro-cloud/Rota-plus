@@ -1,0 +1,1 @@
+{"compilerOptions":{"strict":true},"exclude":["node_modules","tests",".test-build","babel.config.js","metro.config.js","android","ios"],"extends":"expo/tsconfig.base"}
