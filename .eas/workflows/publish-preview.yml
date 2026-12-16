@@ -1,0 +1,11 @@
+name: Publish Rota+ preview
+on:
+  workflow_dispatch: {}
+jobs:
+  publish:
+    name: Publish iOS update
+    type: update
+    params:
+      branch: preview
+      platform: ios
+      message: Rota+ v0.1 teste Expo Go
