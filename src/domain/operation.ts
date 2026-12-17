@@ -31,6 +31,7 @@ export function emptyState(): AppState {
     },
     operations: [],
     dailyCounts: {},
+    learnedCarrierPatterns: [],
   };
 }
 

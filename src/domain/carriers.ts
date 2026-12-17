@@ -3,6 +3,14 @@
 // Padrões conservadores: nome da transportadora no texto do QR ou prefixo
 // conhecido do código. Código genérico sem prefixo NÃO é chutado — a tela
 // pede o nome uma vez, com botões rápidos de um toque.
+// Aprendizado: ao confirmar manualmente a transportadora de um código não
+// reconhecido, o app salva a assinatura desse código (prefixo alfabético +
+// comprimento + estrutura letras/dígitos) e reconhece os próximos sozinho.
+// Código numérico genérico (sem prefixo de 2+ letras) tem confiança baixa:
+// só automatiza depois de 2 confirmações de códigos distintos, para não
+// confundir transportadoras que usam só números de mesmo comprimento.
+
+import type { LearnedCarrierPattern } from './types';
 
 /** Transportadoras dos botões rápidos (um toque) quando não reconhecemos. */
 export const QUICK_CARRIERS = [
@@ -58,12 +66,116 @@ const CODE_PATTERNS: Array<{ carrier: string; test: RegExp }> = [
   { carrier: 'Azul Cargo', test: /^577\d{8,}$/ },
 ];
 
+/** Normaliza um código para assinatura: maiúsculas, sem espaços/hífens. */
+export function normalizeCode(code: string): string {
+  return (code ?? '').trim().toUpperCase().replace(/[\s-]/g, '');
+}
+
+export interface CodeSignature {
+  prefix: string;
+  length: number;
+  structure: string;
+  confidence: 'high' | 'low';
+}
+
+/**
+ * Extrai a assinatura conservadora de um código, ou null se ele não serve
+ * para aprendizado (curto demais ou com caracteres fora de letras/dígitos).
+ * Ex.: "SPXBR1234567890" -> prefixo "SPXBR", 15, "L5D10", confiança alta.
+ * "123456789012" -> prefixo "", 12, "D12", confiança baixa.
+ */
+export function codeSignature(code: string): CodeSignature | null {
+  const normalized = normalizeCode(code);
+  if (normalized.length < 6 || !/^[A-Z0-9]+$/.test(normalized)) return null;
+  const prefix = normalized.match(/^[A-Z]+/)?.[0] ?? '';
+  const structure = normalized.replace(/[A-Z]+|\d+/g, (run) =>
+    /^\d+$/.test(run) ? `D${run.length}` : `L${run.length}`,
+  );
+  return {
+    prefix,
+    length: normalized.length,
+    structure,
+    confidence: prefix.length >= 2 ? 'high' : 'low',
+  };
+}
+
+function signatureMatches(pattern: LearnedCarrierPattern, code: string): boolean {
+  const sig = codeSignature(code);
+  return (
+    sig !== null &&
+    sig.prefix === pattern.prefix &&
+    sig.length === pattern.length &&
+    sig.structure === pattern.structure
+  );
+}
+
+/** Padrão aprendido já pode automatizar? Alta: sim. Baixa: 2+ confirmações. */
+export function isPatternActive(pattern: LearnedCarrierPattern): boolean {
+  return pattern.confidence === 'high' || pattern.confirmations >= 2;
+}
+
+/**
+ * Aprende (ou reforça) o padrão de um código cuja transportadora o
+ * entregador confirmou manualmente. Não aprende quando um padrão conhecido
+ * já reconhece o código (nada a aprender, ou conflito com a confirmação),
+ * nem conta o mesmo código duas vezes. Padrão igual confirmado para outra
+ * transportadora fica ambíguo e para de automatizar (ver detectCarrier).
+ */
+export function learnCarrierPattern(
+  patterns: LearnedCarrierPattern[] | undefined,
+  code: string,
+  carrier: string,
+): LearnedCarrierPattern[] {
+  const current = patterns ?? [];
+  const name = carrier.trim();
+  const normalized = normalizeCode(code);
+  const sig = codeSignature(normalized);
+  if (!name || !sig) return current;
+  if (detectCarrier(normalized) !== null) return current;
+
+  const sameSignature = (p: LearnedCarrierPattern) =>
+    p.prefix === sig.prefix && p.length === sig.length && p.structure === sig.structure;
+  const existing = current.find(
+    (p) => sameSignature(p) && carrierKey(p.carrier) === carrierKey(name),
+  );
+  if (existing) {
+    if (existing.sampleCodes.includes(normalized)) return current;
+    return current.map((p) =>
+      p === existing
+        ? {
+            ...p,
+            confirmations: p.confirmations + 1,
+            sampleCodes: [...p.sampleCodes, normalized].slice(-3),
+          }
+        : p,
+    );
+  }
+  return [
+    ...current,
+    {
+      carrier: name,
+      prefix: sig.prefix,
+      length: sig.length,
+      structure: sig.structure,
+      confidence: sig.confidence,
+      confirmations: 1,
+      sampleCodes: [normalized],
+      learnedAt: new Date().toISOString(),
+    },
+  ];
+}
+
 /**
  * Tenta identificar a transportadora a partir do código lido ou do texto
- * do QR da etiqueta. Retorna null quando não reconhece — a tela pede só o
- * nome, uma vez, com botões rápidos, sem tela de cadastro.
+ * do QR da etiqueta: primeiro os padrões conhecidos, depois os aprendidos
+ * por confirmação manual. Retorna null quando não reconhece (ou quando um
+ * padrão aprendido ficou ambíguo entre duas transportadoras) — a tela pede
+ * só o nome, uma vez, com botões rápidos, sem tela de cadastro.
  */
-export function detectCarrier(codeOrText: string): string | null {
+export function detectCarrier(
+  codeOrText: string,
+  learned: LearnedCarrierPattern[] = [],
+): string | null {
   const text = (codeOrText ?? '').trim();
   if (!text) return null;
   for (const { carrier, test } of NAME_PATTERNS) {
@@ -78,7 +190,16 @@ export function detectCarrier(codeOrText: string): string | null {
       if (test.test(code)) return carrier;
     }
   }
-  return null;
+  // Padrões aprendidos: só os ativos e sem ambiguidade entre transportadoras.
+  const matched = new Set<string>();
+  for (const token of [text, ...tokens]) {
+    for (const pattern of learned) {
+      if (isPatternActive(pattern) && signatureMatches(pattern, token)) {
+        matched.add(pattern.carrier);
+      }
+    }
+  }
+  return matched.size === 1 ? [...matched][0] : null;
 }
 
 const KNOWN_COLORS: Record<string, string> = {

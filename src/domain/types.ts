@@ -72,11 +72,38 @@ export interface Profile {
   onboarded: boolean;
 }
 
+/**
+ * Padrão de código aprendido quando o entregador confirma manualmente a
+ * transportadora de um código não reconhecido. Assinatura conservadora:
+ * prefixo alfabético inicial + comprimento total + estrutura letras/dígitos.
+ * Sem seção "Empresas" visível: fica só no estado, o app decide.
+ */
+export interface LearnedCarrierPattern {
+  carrier: string;
+  /** Prefixo alfabético inicial do código ('' em código numérico puro). */
+  prefix: string;
+  /** Comprimento total do código normalizado (sem espaços/hífens). */
+  length: number;
+  /** Estrutura em blocos, ex.: "L5D10", "L2D9L2", "D12". */
+  structure: string;
+  /** 'high': prefixo com 2+ letras, automatiza na 1ª confirmação.
+   *  'low': numérico/genérico, só automatiza após 2 confirmações distintas. */
+  confidence: 'high' | 'low';
+  /** Códigos distintos que confirmaram este padrão. */
+  confirmations: number;
+  /** Amostras (máx. 3) para não contar o mesmo pacote duas vezes. */
+  sampleCodes: string[];
+  learnedAt: string;
+}
+
 export interface AppState {
   profile: Profile;
   operations: Operation[];
   /** Pacotes cadastrados por dia (yyyy-mm-dd), somando todas as operações. */
   dailyCounts: Record<string, number>;
+  /** Padrões de código aprendidos por confirmação manual (opcional p/
+   *  compatibilidade com estados salvos antes desta versão). */
+  learnedCarrierPatterns?: LearnedCarrierPattern[];
 }
 
 export const FREE_DAILY_LIMIT = 50;

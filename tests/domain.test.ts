@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { carrierColor, detectCarrier } from '../src/domain/carriers';
+import {
+  carrierColor,
+  codeSignature,
+  detectCarrier,
+  learnCarrierPattern,
+} from '../src/domain/carriers';
 import { lookupCep } from '../src/domain/cep';
 import { parseLabel } from '../src/domain/label';
 import { assignLots, canReorganize, groupByLot, reorganize } from '../src/domain/lots';
@@ -405,5 +410,54 @@ describe('detecção ampliada de transportadora (v0.2)', () => {
     assert.equal(detectCarrier('123456789012'), null);
     assert.equal(detectCarrier('XYZ-QUALQUER'), null);
     assert.equal(detectCarrier(''), null);
+  });
+});
+
+describe('aprendizado de transportadora por confirmação manual', () => {
+  it('extrai assinatura prefixo + comprimento + estrutura', () => {
+    assert.deepEqual(codeSignature('XYZABC123456789'), {
+      prefix: 'XYZABC', length: 15, structure: 'L6D9', confidence: 'high',
+    });
+    assert.deepEqual(codeSignature('123456789012'), {
+      prefix: '', length: 12, structure: 'D12', confidence: 'low',
+    });
+    assert.equal(codeSignature('AB12'), null);
+  });
+
+  it('aprende após confirmação e reconhece o próximo código do mesmo padrão', () => {
+    const learned = learnCarrierPattern([], 'XYZABC123456789', 'Entrega Rápida');
+    assert.equal(learned.length, 1);
+    assert.equal(detectCarrier('XYZABC987654321', learned), 'Entrega Rápida');
+    // Sem o aprendizado, continua desconhecido.
+    assert.equal(detectCarrier('XYZABC987654321'), null);
+  });
+
+  it('não reconhece padrão diferente (prefixo, comprimento ou estrutura)', () => {
+    const learned = learnCarrierPattern([], 'XYZABC123456789', 'Entrega Rápida');
+    assert.equal(detectCarrier('XYZABD123456789', learned), null);
+    assert.equal(detectCarrier('XYZABC12345678', learned), null);
+    assert.equal(detectCarrier('XYZABC12345678A', learned), null);
+  });
+
+  it('numérico genérico não automatiza na primeira confirmação; na segunda, sim', () => {
+    let learned = learnCarrierPattern([], '123456789012', 'Loggi');
+    assert.equal(detectCarrier('987654321098', learned), null);
+    // Mesmo código de novo não conta como segunda confirmação.
+    learned = learnCarrierPattern(learned, '123456789012', 'Loggi');
+    assert.equal(detectCarrier('987654321098', learned), null);
+    learned = learnCarrierPattern(learned, '555444333222', 'Loggi');
+    assert.equal(detectCarrier('987654321098', learned), 'Loggi');
+    assert.equal(detectCarrier('98765432109', learned), null);
+  });
+
+  it('não aprende código já reconhecido por padrão conhecido', () => {
+    assert.deepEqual(learnCarrierPattern([], 'TBA123456789', 'Amazon'), []);
+    assert.deepEqual(learnCarrierPattern([], 'TBA123456789', 'Shopee'), []);
+  });
+
+  it('padrão ambíguo entre duas transportadoras para de automatizar', () => {
+    let learned = learnCarrierPattern([], 'XYZABC123456789', 'Entrega Rápida');
+    learned = learnCarrierPattern(learned, 'XYZABC111222333', 'Outra Express');
+    assert.equal(detectCarrier('XYZABC999888777', learned), null);
   });
 });

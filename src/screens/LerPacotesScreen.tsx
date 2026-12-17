@@ -3,7 +3,13 @@ import React, { useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { BigButton, Card, CarrierChip, Field, colors, styles } from '../components/ui';
-import { QUICK_CARRIERS, detectCarrier } from '../domain/carriers';
+import {
+  QUICK_CARRIERS,
+  codeSignature,
+  detectCarrier,
+  isPatternActive,
+  learnCarrierPattern,
+} from '../domain/carriers';
 import { lookupCep } from '../domain/cep';
 import { formatCep, parseLabel } from '../domain/label';
 import { lotLocation } from '../domain/lots';
@@ -75,7 +81,9 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
     setScanning(false);
     const parsed = parseLabel(data);
     setCode(parsed.code);
-    const detected = parsed.carrier ?? detectCarrier(data) ?? detectCarrier(parsed.code);
+    const learned = state.learnedCarrierPatterns ?? [];
+    const detected =
+      parsed.carrier ?? detectCarrier(data, learned) ?? detectCarrier(parsed.code, learned);
     if (detected) setCarrier(detected);
     if (parsed.recipient) setRecipient(parsed.recipient);
     if (parsed.address) setAddress(parsed.address);
@@ -95,8 +103,35 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
     }, 800);
   };
 
+  // Confirmação manual ensina o app: salva a assinatura do código para
+  // reconhecer os próximos da mesma transportadora automaticamente.
+  const learnFromConfirmation = (confirmedCarrier: string) => {
+    if (!code.trim() || !confirmedCarrier.trim()) return;
+    const before = state.learnedCarrierPatterns ?? [];
+    const after = learnCarrierPattern(before, code, confirmedCarrier);
+    if (after === before) return;
+    update((s) => ({
+      ...s,
+      learnedCarrierPatterns: learnCarrierPattern(
+        s.learnedCarrierPatterns,
+        code,
+        confirmedCarrier,
+      ),
+    }));
+    const sig = codeSignature(code);
+    const pattern = after[after.length - 1];
+    setNotice(
+      sig?.confidence === 'high' || (pattern && isPatternActive(pattern))
+        ? `Aprendi: códigos assim serão ${confirmedCarrier.trim()} automaticamente.`
+        : `Anotado. Como este código é só números, confirmo mais uma vez no próximo pacote da ${confirmedCarrier.trim()} e aí reconheço sozinho.`,
+    );
+  };
+
   const submit = (valueCents?: number) => {
     let resultMessage: string | null = null;
+    const learnedNow =
+      learnCarrierPattern(state.learnedCarrierPatterns, code, carrier) !==
+      (state.learnedCarrierPatterns ?? []);
     update((s) => {
       const ensured = ensureActiveOperation(s);
       const result = addPackage(ensured.state, ensured.operation.id, {
@@ -140,7 +175,17 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
       setNeighborhood('');
       setValueModal(false);
       setValueText('');
-      return replaceOperation(result.state, placed);
+      return replaceOperation(
+        {
+          ...result.state,
+          learnedCarrierPatterns: learnCarrierPattern(
+            result.state.learnedCarrierPatterns,
+            code,
+            carrier,
+          ),
+        },
+        placed,
+      );
     });
     void resultMessage;
   };
@@ -232,6 +277,7 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
                       setNotice('Digite o nome da transportadora no campo acima.');
                     } else {
                       setCarrier(option);
+                      learnFromConfirmation(option);
                     }
                   }}
                   style={{

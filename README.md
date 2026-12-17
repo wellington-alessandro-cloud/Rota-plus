@@ -58,7 +58,18 @@ npm test           # testes automatizados do domínio
    app preenche receptor, endereço, bairro, cidade e CEP automaticamente, e
    ao digitar o CEP completo ele completa rua/bairro/cidade via ViaCEP
    (falha de rede não trava o cadastro manual). O receptor aparece na
-   navegação ("Entregar para …") e na organização.
+   navegação ("Entregar para …") e na organização. **Aprendizado de
+   transportadora:** quando o entregador confirma manualmente a
+   transportadora de um código não reconhecido (botão rápido ou nome
+   digitado), o app salva a assinatura desse código — prefixo alfabético
+   inicial + comprimento total + estrutura letras/dígitos (ex.: `XYZABC` +
+   15 + `L6D9`) — e os próximos códigos com a mesma assinatura são
+   reconhecidos automaticamente na leitura, sem seção "Empresas" visível.
+   Regra anti-erro: código só de números (sem prefixo de 2+ letras) tem
+   confiança baixa e só passa a automatizar depois de **2 confirmações de
+   códigos distintos**, porque várias transportadoras usam números de mesmo
+   comprimento; se o mesmo padrão for confirmado para duas transportadoras,
+   ele fica ambíguo e para de automatizar.
 4. **Valor uma vez por transportadora**: a caixinha de valor aparece só no
    primeiro pacote de cada transportadora na operação; os próximos entram
    direto, sem campo poluindo a tela.
