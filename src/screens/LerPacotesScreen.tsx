@@ -3,7 +3,7 @@ import React, { useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { BigButton, Card, CarrierChip, Field, colors, styles } from '../components/ui';
-import { detectCarrier } from '../domain/carriers';
+import { QUICK_CARRIERS, detectCarrier } from '../domain/carriers';
 import { lookupCep } from '../domain/cep';
 import { formatCep, parseLabel } from '../domain/label';
 import { lotLocation } from '../domain/lots';
@@ -216,7 +216,43 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
       <Card>
         <Field label="Código do pacote" value={code} onChangeText={setCode} placeholder="Código de barras ou QR" autoCapitalize="characters" />
         <Field label="Transportadora" value={carrier} onChangeText={setCarrier} placeholder="Ex.: Amazon, Shopee, Mercado Livre" />
-        {carrier.trim() !== '' && <CarrierChip carrier={carrier.trim()} />}
+        {carrier.trim() !== '' ? (
+          <CarrierChip carrier={carrier.trim()} />
+        ) : (
+          <>
+            <Text style={styles.muted}>
+              Não reconheci a transportadora pelo código. Toque em uma — é uma vez só:
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {QUICK_CARRIERS.map((option) => (
+                <Pressable
+                  key={option}
+                  onPress={() => {
+                    if (option === 'Outra') {
+                      setNotice('Digite o nome da transportadora no campo acima.');
+                    } else {
+                      setCarrier(option);
+                    }
+                  }}
+                  style={{
+                    minHeight: 44,
+                    paddingHorizontal: 14,
+                    borderRadius: 999,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderWidth: 1.5,
+                    borderColor: colors.primary,
+                    backgroundColor: '#FFFFFF',
+                  }}
+                >
+                  <Text style={{ fontSize: 15, fontWeight: '800', color: colors.primary }}>
+                    {option}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        )}
         <Field label="Receptor" value={recipient} onChangeText={setRecipient} placeholder="Quem recebe o pacote" autoCapitalize="words" />
         <Field label="CEP" value={cep} onChangeText={onCepChange} placeholder="Ex.: 89201-000 (completa o endereço)" keyboardType="numeric" />
         <Field label="Endereço" value={address} onChangeText={setAddress} placeholder="Rua e número" />

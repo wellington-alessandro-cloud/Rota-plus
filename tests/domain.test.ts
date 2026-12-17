@@ -377,3 +377,33 @@ describe('parser da etiqueta escaneada (v0.2)', () => {
     assert.equal(await lookupCep('123', async () => ({ ok: true, json: async () => ({}) })), null);
   });
 });
+
+describe('detecção ampliada de transportadora (v0.2)', () => {
+  it('reconhece prefixos reais de etiquetas brasileiras', () => {
+    assert.equal(detectCarrier('MLB123456789'), 'Mercado Livre');
+    assert.equal(detectCarrier('MELI123456'), 'Mercado Livre');
+    assert.equal(detectCarrier('SPXBR123456789'), 'Shopee');
+    assert.equal(detectCarrier('BR123456789012'), 'Shopee');
+    assert.equal(detectCarrier('TBA123456789012'), 'Amazon');
+    assert.equal(detectCarrier('AA123456789BR'), 'Correios');
+    assert.equal(detectCarrier('JT1234567890'), 'J&T Express');
+    assert.equal(detectCarrier('LP123456789012'), 'Cainiao');
+  });
+
+  it('reconhece o nome dentro do texto do QR', () => {
+    assert.equal(detectCarrier('{"carrier":"Mercado Envios","id":"123"}'), 'Mercado Livre');
+    assert.equal(detectCarrier('Shopee Express - coleta 42'), 'Shopee');
+    assert.equal(detectCarrier('Entrega Loggi #998'), 'Loggi');
+    assert.equal(detectCarrier('JADLOG unidade Joinville'), 'Jadlog');
+    assert.equal(detectCarrier('Total Express TX998'), 'Total Express');
+    assert.equal(detectCarrier('Magalu Entregas'), 'Magalu Entregas');
+    assert.equal(detectCarrier('99 Entregas pedido 7'), '99 Entregas');
+    assert.equal(detectCarrier('iFood pedido 1234'), 'iFood');
+  });
+
+  it('não chuta transportadora em código genérico', () => {
+    assert.equal(detectCarrier('123456789012'), null);
+    assert.equal(detectCarrier('XYZ-QUALQUER'), null);
+    assert.equal(detectCarrier(''), null);
+  });
+});
