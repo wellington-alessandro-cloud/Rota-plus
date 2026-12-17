@@ -26,9 +26,12 @@ export interface Pkg {
   id: string;
   code: string;
   carrier: string;
+  /** Quem recebe o pacote (v0.2; opcional p/ compatibilidade). */
+  recipient?: string;
   address: string;
   neighborhood: string;
   city: string;
+  cep?: string;
   size: PackageSize;
   /** Valor pago por esta entrega, em centavos. */
   valueCents: number;

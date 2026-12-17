@@ -1,4 +1,4 @@
-# Rota+ — app v0.1
+# Rota+ — app v0.2
 
 Várias transportadoras, uma rota só: o entregador escaneia os pacotes, o app
 identifica a transportadora, organiza os lotes no carro (A no banco do
@@ -43,7 +43,7 @@ npm run typecheck  # verificação de tipos (tsc --noEmit)
 npm test           # testes automatizados do domínio
 ```
 
-## O que funciona na v0.1
+## O que funciona na v0.2
 
 1. **Perfil** simples no primeiro uso (nome, veículo, placa, mapa preferido);
    depois o app abre direto no Início.
@@ -52,7 +52,13 @@ npm test           # testes automatizados do domínio
 3. **Ler pacotes**: leitura de código de barras/QR pela câmera e cadastro
    manual; transportadora detectada por padrões do código (Mercado Livre,
    Amazon, Shopee, 99 Entregas, Correios etc.) com correção manual discreta e
-   cor automática — sem seção "Empresas" e sem escolha de cor.
+   cor automática — sem seção "Empresas" e sem escolha de cor. **Novidade
+   v0.2:** campo **Receptor** e campo **CEP**; quando o QR da etiqueta traz
+   dados estruturados (JSON, pares chave:valor ou texto com CEP/rua/nome), o
+   app preenche receptor, endereço, bairro, cidade e CEP automaticamente, e
+   ao digitar o CEP completo ele completa rua/bairro/cidade via ViaCEP
+   (falha de rede não trava o cadastro manual). O receptor aparece na
+   navegação ("Entregar para …") e na organização.
 4. **Valor uma vez por transportadora**: a caixinha de valor aparece só no
    primeiro pacote de cada transportadora na operação; os próximos entram
    direto, sem campo poluindo a tela.
@@ -83,9 +89,13 @@ npm test           # testes automatizados do domínio
 ## Limitações reais (honestas)
 
 - **Sem backend/login/sincronização**: os dados vivem só neste celular.
-- **Sem OCR amplo de etiqueta**: a leitura é do código de barras/QR; endereço
-  e bairro ainda são digitados (ou vêm da demonstração). A detecção de
-  transportadora usa padrões simples do código e pode precisar de correção.
+- **Sem OCR de foto da etiqueta no Expo Go**: o app lê o código de
+  barras/QR, não o texto impresso. A captura automática de receptor/endereço
+  só funciona quando o próprio QR traz esses dados; código de barras simples
+  traz só o código, e aí receptor/endereço são digitados — o CEP ajuda a
+  completar rua, bairro e cidade. OCR de verdade exige development build ou
+  serviço externo, etapa futura. A detecção de transportadora usa padrões
+  simples do código e pode precisar de correção.
 - **Sem geocodificação**: pacotes cadastrados manualmente não têm coordenadas,
   então a ordenação automática por distância só vale para pacotes com
   coordenadas (demonstração). Sem coordenadas, a ordem é manual.
@@ -103,6 +113,8 @@ App.tsx                  # abas e abertura (Perfil no 1º uso, depois Início)
 src/domain/              # regras puras e testáveis (sem React Native)
   types.ts               # tipos, limites e constantes
   carriers.ts            # detecção e cor automática da transportadora
+  label.ts               # parser do QR (JSON/chave:valor/texto com CEP)
+  cep.ts                 # busca de endereço por CEP (ViaCEP)
   route.ts               # paradas, haversine, vizinho mais próximo + 2-opt
   lots.ts                # lotes A/B/C, capacidade e reorganização
   operation.ts           # cadastro, limite diário, valor 1x, relatório

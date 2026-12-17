@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { carrierColor, detectCarrier } from '../src/domain/carriers';
+import { lookupCep } from '../src/domain/cep';
+import { parseLabel } from '../src/domain/label';
 import { assignLots, canReorganize, groupByLot, reorganize } from '../src/domain/lots';
 import {
   addPackage,
@@ -301,5 +303,77 @@ describe('transportadora automática', () => {
     assert.equal(detectCarrier('AA123456789BR'), 'Correios');
     assert.equal(detectCarrier('XYZ-QUALQUER'), null);
     assert.equal(carrierColor('Entrega Rápida'), carrierColor('entrega rápida'));
+  });
+});
+
+describe('parser da etiqueta escaneada (v0.2)', () => {
+  it('extrai receptor e endereço de QR em JSON', () => {
+    const parsed = parseLabel(JSON.stringify({
+      codigo: 'MLB123456', transportadora: 'Mercado Livre',
+      destinatario: 'Maria Silva', rua: 'Rua das Flores', numero: 123,
+      bairro: 'Centro', cidade: 'Joinville', cep: '89201000',
+    }));
+    assert.equal(parsed.structured, true);
+    assert.equal(parsed.code, 'MLB123456');
+    assert.equal(parsed.recipient, 'Maria Silva');
+    assert.equal(parsed.address, 'Rua das Flores, 123');
+    assert.equal(parsed.neighborhood, 'Centro');
+    assert.equal(parsed.city, 'Joinville');
+    assert.equal(parsed.cep, '89201-000');
+    assert.equal(parsed.carrier, 'Mercado Livre');
+  });
+
+  it('extrai de pares chave:valor', () => {
+    const parsed = parseLabel('Nome: João Souza\nEndereço: Av. Brasil, 500\nBairro: América\nCEP: 89204-000');
+    assert.equal(parsed.recipient, 'João Souza');
+    assert.equal(parsed.address, 'Av. Brasil, 500');
+    assert.equal(parsed.neighborhood, 'América');
+    assert.equal(parsed.cep, '89204-000');
+  });
+
+  it('extrai de texto livre com CEP, rua e cidade/UF', () => {
+    const parsed = parseLabel('Ana Paula Costa\nRua Tuiuti, 1000\nJardim Paraíso\nJoinville - SC\nCEP 89226-000\nBR123456789012');
+    assert.equal(parsed.structured, true);
+    assert.equal(parsed.recipient, 'Ana Paula Costa');
+    assert.equal(parsed.address, 'Rua Tuiuti, 1000');
+    assert.equal(parsed.city, 'Joinville - SC');
+    assert.equal(parsed.cep, '89226-000');
+    assert.equal(parsed.code, 'BR123456789012');
+  });
+
+  it('código de barras simples continua só código', () => {
+    const parsed = parseLabel('TBA987654321');
+    assert.equal(parsed.structured, false);
+    assert.equal(parsed.code, 'TBA987654321');
+    assert.equal(parsed.recipient, undefined);
+    assert.equal(parsed.address, undefined);
+  });
+
+  it('receptor e CEP são salvos no pacote', () => {
+    const { state, opId } = stateWithOperation();
+    const r = addPackage(state, opId, {
+      code: 'X9', carrier: 'Amazon', recipient: 'Maria Silva',
+      address: 'Rua das Flores, 123', neighborhood: 'Centro',
+      city: 'Joinville - SC', cep: '89201-000', size: 'P', valueCents: 800,
+    });
+    assert.equal(r.ok, true);
+    if (r.ok) {
+      assert.equal(r.pkg.recipient, 'Maria Silva');
+      assert.equal(r.pkg.cep, '89201-000');
+    }
+  });
+
+  it('ViaCEP completa endereço e falha de rede retorna null', async () => {
+    const ok = await lookupCep('89201-000', async () => ({
+      ok: true,
+      json: async () => ({ logradouro: 'Rua do Príncipe', bairro: 'Centro', localidade: 'Joinville', uf: 'SC' }),
+    }));
+    assert.deepEqual(ok, {
+      street: 'Rua do Príncipe', neighborhood: 'Centro',
+      city: 'Joinville - SC', cep: '89201-000',
+    });
+    const offline = await lookupCep('89201000', async () => { throw new Error('sem rede'); });
+    assert.equal(offline, null);
+    assert.equal(await lookupCep('123', async () => ({ ok: true, json: async () => ({}) })), null);
   });
 });

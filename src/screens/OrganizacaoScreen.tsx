@@ -147,7 +147,9 @@ export default function OrganizacaoScreen({ go }: ScreenProps) {
                 <Text style={{ fontSize: 15, color: colors.text }}>
                   {pkg.address} — {pkg.neighborhood}
                 </Text>
-                <Text style={styles.muted}>Código {pkg.code} • {pkg.size}</Text>
+                <Text style={styles.muted}>
+                  {pkg.recipient ? `${pkg.recipient} • ` : ''}Código {pkg.code} • {pkg.size}
+                </Text>
               </View>
               <Pressable onPress={() => remove(pkg.id, pkg.code)} hitSlop={10}>
                 <Text style={{ color: colors.danger, fontWeight: '800' }}>Remover</Text>

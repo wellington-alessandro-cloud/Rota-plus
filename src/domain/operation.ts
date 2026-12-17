@@ -70,9 +70,11 @@ export function replaceOperation(state: AppState, operation: Operation): AppStat
 export interface NewPackageInput {
   code: string;
   carrier: string;
+  recipient?: string;
   address: string;
   neighborhood: string;
   city: string;
+  cep?: string;
   size: PackageSize;
   coords?: Coordinates;
   /** Valor por entrega (centavos). Obrigatório só na 1ª vez da transportadora. */
@@ -146,9 +148,11 @@ export function addPackage(
     id: newId('pkg'),
     code: input.code.trim(),
     carrier: input.carrier.trim(),
+    recipient: input.recipient?.trim() || undefined,
     address: input.address.trim(),
     neighborhood: input.neighborhood.trim(),
     city: input.city.trim(),
+    cep: input.cep?.trim() || undefined,
     size: input.size,
     valueCents,
     status: 'pending',

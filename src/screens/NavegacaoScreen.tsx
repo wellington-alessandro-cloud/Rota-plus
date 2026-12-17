@@ -226,6 +226,11 @@ export default function NavegacaoScreen({ go }: ScreenProps) {
               <Text style={{ fontSize: 16, color: colors.text }}>
                 Pegue o pacote {pkg.lotCode ?? ''} no {pkg.lot ? lotLocation(pkg.lot).toLowerCase() : 'veículo'}.
               </Text>
+              {pkg.recipient ? (
+                <Text style={{ fontSize: 16, fontWeight: '700', color: colors.text }}>
+                  Entregar para {pkg.recipient}
+                </Text>
+              ) : null}
               <Text style={styles.muted}>Código {pkg.code} • Tamanho {pkg.size}</Text>
             </View>
           ))}

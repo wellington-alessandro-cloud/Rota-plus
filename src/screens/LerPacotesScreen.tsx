@@ -4,6 +4,8 @@ import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { BigButton, Card, CarrierChip, Field, colors, styles } from '../components/ui';
 import { detectCarrier } from '../domain/carriers';
+import { lookupCep } from '../domain/cep';
+import { formatCep, parseLabel } from '../domain/label';
 import { lotLocation } from '../domain/lots';
 import { addPackage, ensureActiveOperation, replaceOperation } from '../domain/operation';
 import type { PackageSize } from '../domain/types';
@@ -26,6 +28,8 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
 
   const [code, setCode] = useState('');
   const [carrier, setCarrier] = useState('');
+  const [recipient, setRecipient] = useState('');
+  const [cep, setCep] = useState('');
   const [address, setAddress] = useState('');
   const [neighborhood, setNeighborhood] = useState('');
   const [city, setCity] = useState('Joinville');
@@ -37,13 +41,55 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
   const [placement, setPlacement] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // CEP completo (8 dígitos): completa rua/bairro/cidade via ViaCEP.
+  // Só preenche o que estiver vazio ou for o padrão; falha não trava nada.
+  const fillFromCep = async (cepText: string) => {
+    const found = await lookupCep(cepText);
+    if (!found) return;
+    if (found.street) {
+      setAddress((current) =>
+        current.trim() === '' || !/\d/.test(current)
+          ? current.trim() && !current.startsWith(found.street)
+            ? `${found.street}, ${current.trim()}`
+            : found.street
+          : current,
+      );
+    }
+    if (found.neighborhood) {
+      setNeighborhood((current) => (current.trim() === '' ? found.neighborhood : current));
+    }
+    setCity((current) =>
+      current.trim() === '' || current.trim() === 'Joinville' ? found.city : current,
+    );
+  };
+
+  const onCepChange = (text: string) => {
+    const formatted = formatCep(text);
+    setCep(formatted);
+    if (formatted.replace(/\D/g, '').length === 8) void fillFromCep(formatted);
+  };
+
   const onScanned = ({ data }: { data: string }) => {
     if (scanLock.current) return;
     scanLock.current = true;
     setScanning(false);
-    setCode(data);
-    const detected = detectCarrier(data);
+    const parsed = parseLabel(data);
+    setCode(parsed.code);
+    const detected = parsed.carrier ?? detectCarrier(data) ?? detectCarrier(parsed.code);
     if (detected) setCarrier(detected);
+    if (parsed.recipient) setRecipient(parsed.recipient);
+    if (parsed.address) setAddress(parsed.address);
+    if (parsed.neighborhood) setNeighborhood(parsed.neighborhood);
+    if (parsed.city) setCity(parsed.city);
+    if (parsed.cep) {
+      setCep(parsed.cep);
+      void fillFromCep(parsed.cep);
+    }
+    setNotice(
+      parsed.structured
+        ? 'Dados da etiqueta preenchidos. Confira receptor e endereço antes de adicionar.'
+        : 'Código lido. Este código não traz endereço: complete receptor e endereço (o CEP ajuda).',
+    );
     setTimeout(() => {
       scanLock.current = false;
     }, 800);
@@ -56,9 +102,11 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
       const result = addPackage(ensured.state, ensured.operation.id, {
         code,
         carrier,
+        recipient,
         address,
         neighborhood,
         city,
+        cep,
         size,
         valueCents,
       });
@@ -86,6 +134,8 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
             : null,
       );
       setCode('');
+      setRecipient('');
+      setCep('');
       setAddress('');
       setNeighborhood('');
       setValueModal(false);
@@ -167,6 +217,8 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
         <Field label="Código do pacote" value={code} onChangeText={setCode} placeholder="Código de barras ou QR" autoCapitalize="characters" />
         <Field label="Transportadora" value={carrier} onChangeText={setCarrier} placeholder="Ex.: Amazon, Shopee, Mercado Livre" />
         {carrier.trim() !== '' && <CarrierChip carrier={carrier.trim()} />}
+        <Field label="Receptor" value={recipient} onChangeText={setRecipient} placeholder="Quem recebe o pacote" autoCapitalize="words" />
+        <Field label="CEP" value={cep} onChangeText={onCepChange} placeholder="Ex.: 89201-000 (completa o endereço)" keyboardType="numeric" />
         <Field label="Endereço" value={address} onChangeText={setAddress} placeholder="Rua e número" />
         <Field label="Bairro" value={neighborhood} onChangeText={setNeighborhood} placeholder="Bairro" />
         <Field label="Cidade" value={city} onChangeText={setCity} placeholder="Cidade" />
