@@ -28,7 +28,7 @@ export const QUICK_CARRIERS = [
 
 const NAME_PATTERNS: Array<{ carrier: string; test: RegExp }> = [
   { carrier: 'Mercado Livre', test: /mercado\s*(livre|envios)|mercadolivre/i },
-  { carrier: 'Shopee', test: /shopee/i },
+  { carrier: 'Shopee', test: /shopee|shopee\s*xpress|\bspx\b/i },
   { carrier: 'Amazon', test: /amazon/i },
   { carrier: 'Correios', test: /correios|sedex|pac\b/i },
   { carrier: 'Loggi', test: /loggi/i },
@@ -45,26 +45,60 @@ const NAME_PATTERNS: Array<{ carrier: string; test: RegExp }> = [
   { carrier: 'Anjun', test: /anjun/i },
   { carrier: 'Cainiao', test: /cainiao|aliexpress/i },
   { carrier: 'Shein', test: /shein/i },
+  { carrier: 'LATAM Cargo', test: /latam\s*cargo/i },
+  { carrier: 'Buslog', test: /buslog/i },
 ];
 
-// Prefixos de código de rastreio (aplicados ao código sem espaços/hífens).
-const CODE_PATTERNS: Array<{ carrier: string; test: RegExp }> = [
-  // Mercado Livre / Mercado Envios: MLB..., MELI...
-  { carrier: 'Mercado Livre', test: /^(MLB|MELI)\d/i },
-  // Amazon Logistics: TBA + dígitos
-  { carrier: 'Amazon', test: /^TBA\d{6,}$/i },
-  // Shopee Express: SPXBR... / SPX... ; Shopee: BR + 12+ dígitos
-  { carrier: 'Shopee', test: /^SPX(BR)?\d/i },
-  { carrier: 'Shopee', test: /^BR\d{12,}$/i },
-  // Correios padrão S10: 2 letras + 9 dígitos + 2 letras (ex.: AA123456789BR)
-  { carrier: 'Correios', test: /^[A-Z]{2}\d{9}[A-Z]{2}$/i },
-  // J&T Express Brasil: JT + dígitos/letras
-  { carrier: 'J&T Express', test: /^JT\d{8,}$/i },
-  // Cainiao/AliExpress: LP + dígitos
-  { carrier: 'Cainiao', test: /^LP\d{10,}$/i },
-  // Azul Cargo AWB começa com 577
-  { carrier: 'Azul Cargo', test: /^577\d{8,}$/ },
+export interface CarrierCodePattern {
+  carrier: string;
+  /** Formato humano do código, para documentação/manutenção. */
+  format: string;
+  test: RegExp;
+}
+
+/**
+ * Banco de padrões de código das transportadoras que operam no Brasil.
+ * Aplicados ao código sem espaços/hífens. Só entram formatos com
+ * assinatura razoavelmente exclusiva; formatos fracos/genéricos (ex.:
+ * Jadlog e Total Express, majoritariamente numéricos) NÃO são chutados
+ * aqui — dependem do nome no texto da etiqueta (OCR/QR) ou do
+ * aprendizado por confirmação manual.
+ */
+export const CARRIER_CODE_PATTERNS: CarrierCodePattern[] = [
+  // Shopee Xpress (SPX) Brasil: BR + 10–14 dígitos + 1 letra final
+  // (ex.: BR123456789012E); variantes SPXBR/SPX + dígitos.
+  { carrier: 'Shopee', format: 'BR + 10–14 dígitos + 1 letra', test: /^BR\d{10,14}[A-Z]$/i },
+  { carrier: 'Shopee', format: 'BR + 12+ dígitos', test: /^BR\d{12,}$/i },
+  { carrier: 'Shopee', format: 'SPXBR/SPX + dígitos', test: /^SPX(BR)?\d{6,}$/i },
+  // Loggi: via Amazon "AM + dígitos + LO"; via Melhor Envio "LGIME...BR"
+  // (hífen removido na normalização). Antes dos Correios: LGI-ME...BR
+  // também casaria com o formato S10.
+  { carrier: 'Loggi', format: 'AM + dígitos + LO', test: /^AM\d{6,}LO$/i },
+  { carrier: 'Loggi', format: 'LGI-ME...BR', test: /^LGIME\d+BR$/i },
+  // Correios padrão S10: 2 letras + 9 dígitos + 2 letras (AA123456789BR).
+  { carrier: 'Correios', format: '2 letras + 9 dígitos + 2 letras (S10)', test: /^[A-Z]{2}\d{9}[A-Z]{2}$/i },
+  // Amazon Logistics: TBA + dígitos.
+  { carrier: 'Amazon', format: 'TBA + dígitos', test: /^TBA\d{6,}$/i },
+  // Mercado Livre / Mercado Envios: MLB/MELI + dígitos.
+  { carrier: 'Mercado Livre', format: 'MLB/MELI + dígitos', test: /^(MLB|MELI)\d/i },
+  // Azul Cargo: AWB de 11 dígitos começando 577; AZL-AK + dígitos.
+  { carrier: 'Azul Cargo', format: '577 + 8 dígitos (AWB)', test: /^577\d{8}$/ },
+  { carrier: 'Azul Cargo', format: 'AZL-AK + dígitos', test: /^AZLAK\d{6,}$/i },
+  // LATAM Cargo: LTM + 11 dígitos; AWB prefixo 957 (11 dígitos).
+  { carrier: 'LATAM Cargo', format: 'LTM + 11 dígitos', test: /^LTM\d{11}$/i },
+  { carrier: 'LATAM Cargo', format: '957 + 8 dígitos (AWB)', test: /^957\d{8}$/ },
+  // Buslog: BUS + dígitos.
+  { carrier: 'Buslog', format: 'BUS + dígitos', test: /^BUS\d{6,}$/i },
+  // J&T Express Brasil: JT + dígitos; também 16 dígitos começando 888000.
+  { carrier: 'J&T Express', format: 'JT + dígitos', test: /^JT\d{8,}$/i },
+  { carrier: 'J&T Express', format: '888000 + 10 dígitos', test: /^888000\d{10}$/ },
+  // Sequoia: SFX/SFS/SQ + dígitos + BR.
+  { carrier: 'Sequoia', format: 'SFX/SFS/SQ + dígitos + BR', test: /^(SFX|SFS|SQ)\d+BR$/i },
+  // Cainiao/AliExpress: LP + dígitos.
+  { carrier: 'Cainiao', format: 'LP + dígitos', test: /^LP\d{10,}$/i },
 ];
+
+const CODE_PATTERNS = CARRIER_CODE_PATTERNS;
 
 /** Normaliza um código para assinatura: maiúsculas, sem espaços/hífens. */
 export function normalizeCode(code: string): string {
@@ -221,6 +255,8 @@ const KNOWN_COLORS: Record<string, string> = {
   anjun: '#6A1B9A',
   cainiao: '#FF6A00',
   shein: '#111111',
+  'latam cargo': '#1B0088',
+  buslog: '#F57C00',
 };
 
 const PALETTE = [

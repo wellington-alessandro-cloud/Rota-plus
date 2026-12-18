@@ -1,4 +1,4 @@
-# Rota+ — app v0.2
+# Rota+ — app v0.3 (leitura de etiqueta)
 
 Várias transportadoras, uma rota só: o entregador escaneia os pacotes, o app
 identifica a transportadora, organiza os lotes no carro (A no banco do
@@ -43,7 +43,7 @@ npm run typecheck  # verificação de tipos (tsc --noEmit)
 npm test           # testes automatizados do domínio
 ```
 
-## O que funciona na v0.2
+## O que funciona (v0.2 + leitura de etiqueta v0.3)
 
 1. **Perfil** simples no primeiro uso (nome, veículo, placa, mapa preferido);
    depois o app abre direto no Início.
@@ -100,13 +100,21 @@ npm test           # testes automatizados do domínio
 ## Limitações reais (honestas)
 
 - **Sem backend/login/sincronização**: os dados vivem só neste celular.
-- **Sem OCR de foto da etiqueta no Expo Go**: o app lê o código de
-  barras/QR, não o texto impresso. A captura automática de receptor/endereço
-  só funciona quando o próprio QR traz esses dados; código de barras simples
-  traz só o código, e aí receptor/endereço são digitados — o CEP ajuda a
-  completar rua, bairro e cidade. OCR de verdade exige development build ou
-  serviço externo, etapa futura. A detecção de transportadora usa padrões
-  simples do código e pode precisar de correção.
+- **OCR da etiqueta no Expo Go (v0.3)**: o botão "Fotografar etiqueta"
+  lê nome e endereço impressos com Tesseract.js (português) rodando numa
+  WebView no próprio aparelho, sem chave de API; só os arquivos do motor
+  são baixados de CDN, então a primeira leitura precisa de internet e a
+  foto precisa estar nítida e enquadrada. O texto lido é mostrado para
+  conferência e os campos podem ser corrigidos antes de salvar — OCR
+  erra, principalmente em etiqueta amassada ou com pouca luz. Se falhar,
+  dá para colar o texto copiado pelo Live Text do iPhone. Importante: o
+  código de barras sozinho NÃO contém endereço nem nome do cliente; ele
+  só identifica o pacote e, pelo padrão do código, a transportadora
+  (banco de padrões do Brasil em `src/domain/carriers.ts`: Shopee Xpress
+  BR+dígitos+letra, Correios S10, Amazon TBA, Loggi AM...LO/LGI-ME,
+  Azul 577, LATAM 957/LTM, Buslog, J&T 888000/JT, Sequoia, Cainiao LP
+  etc.). Formatos fracos/genéricos não são chutados: dependem do nome
+  lido na etiqueta ou do aprendizado por confirmação.
 - **Sem geocodificação**: pacotes cadastrados manualmente não têm coordenadas,
   então a ordenação automática por distância só vale para pacotes com
   coordenadas (demonstração). Sem coordenadas, a ordem é manual.

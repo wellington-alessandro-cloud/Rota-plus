@@ -1,7 +1,9 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
 import React, { useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 
+import { LabelOcr } from '../components/LabelOcr';
 import { BigButton, Card, CarrierChip, Field, colors, styles } from '../components/ui';
 import {
   QUICK_CARRIERS,
@@ -46,6 +48,10 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
   const [paywall, setPaywall] = useState(false);
   const [placement, setPlacement] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [ocrBase64, setOcrBase64] = useState<string | null>(null);
+  const [ocrText, setOcrText] = useState('');
+  const [pasteText, setPasteText] = useState('');
+  const [showPaste, setShowPaste] = useState(false);
 
   // CEP completo (8 dígitos): completa rua/bairro/cidade via ViaCEP.
   // Só preenche o que estiver vazio ou for o padrão; falha não trava nada.
@@ -75,15 +81,14 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
     if (formatted.replace(/\D/g, '').length === 8) void fillFromCep(formatted);
   };
 
-  const onScanned = ({ data }: { data: string }) => {
-    if (scanLock.current) return;
-    scanLock.current = true;
-    setScanning(false);
-    const parsed = parseLabel(data);
-    setCode(parsed.code);
+  // Aplica dados extraídos (QR, OCR da foto ou texto colado) aos campos.
+  const applyLabelText = (raw: string, source: 'scan' | 'ocr' | 'paste') => {
+    const parsed = parseLabel(raw);
     const learned = state.learnedCarrierPatterns ?? [];
     const detected =
-      parsed.carrier ?? detectCarrier(data, learned) ?? detectCarrier(parsed.code, learned);
+      parsed.carrier ?? detectCarrier(raw, learned) ?? detectCarrier(parsed.code, learned);
+    // OCR/texto colado não deve trocar um código já escaneado por outro.
+    if (source === 'scan' || !code.trim()) setCode(parsed.code);
     if (detected) setCarrier(detected);
     if (parsed.recipient) setRecipient(parsed.recipient);
     if (parsed.address) setAddress(parsed.address);
@@ -96,8 +101,50 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
     setNotice(
       parsed.structured
         ? 'Dados da etiqueta preenchidos. Confira receptor e endereço antes de adicionar.'
-        : 'Código lido. Este código não traz endereço: complete receptor e endereço (o CEP ajuda).',
+        : source === 'scan'
+          ? 'Código lido. Ele não traz endereço: toque em Fotografar etiqueta para ler nome e endereço.'
+          : 'Não consegui extrair nome/endereço desse texto. Confira a foto ou complete manualmente (o CEP ajuda).',
     );
+    return parsed;
+  };
+
+  const photographLabel = async () => {
+    const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permissionResult.granted) {
+      Alert.alert('Câmera não autorizada', 'Sem a câmera, cole o texto da etiqueta ou cadastre manualmente.');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      quality: 0.7,
+      base64: true,
+      allowsEditing: true,
+    });
+    if (result.canceled) return;
+    const base64 = result.assets[0]?.base64;
+    if (!base64) {
+      setNotice('Não consegui usar essa foto. Tente de novo ou cole o texto da etiqueta.');
+      setShowPaste(true);
+      return;
+    }
+    setOcrBase64(base64);
+  };
+
+  const onOcrDone = (text: string | null) => {
+    setOcrBase64(null);
+    if (!text) {
+      setNotice('A leitura da foto falhou (foto borrada ou sem internet). Tente outra foto ou cole o texto da etiqueta.');
+      setShowPaste(true);
+      return;
+    }
+    setOcrText(text);
+    applyLabelText(text, 'ocr');
+  };
+
+  const onScanned = ({ data }: { data: string }) => {
+    if (scanLock.current) return;
+    scanLock.current = true;
+    setScanning(false);
+    applyLabelText(data, 'scan');
     setTimeout(() => {
       scanLock.current = false;
     }, 800);
@@ -149,7 +196,18 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
         resultMessage = result.error;
         if (result.error === 'needs-value') setValueModal(true);
         else if (result.error === 'limit') setPaywall(true);
-        else Alert.alert('Não entrou', result.message);
+        else if (!carrier.trim() || !address.trim()) {
+          Alert.alert(
+            'Falta pouco',
+            !address.trim()
+              ? 'Falta o endereço. Fotografe a etiqueta que eu leio nome e endereço para você.'
+              : 'Falta a transportadora. Toque em uma opção ou fotografe a etiqueta.',
+            [
+              { text: 'Fotografar etiqueta', onPress: () => void photographLabel() },
+              { text: 'Completar manualmente', style: 'cancel' },
+            ],
+          );
+        } else Alert.alert('Não entrou', result.message);
         return ensured.state;
       }
       // Posiciona no veículo e mostra onde colocar.
@@ -175,6 +233,8 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
       setNeighborhood('');
       setValueModal(false);
       setValueText('');
+      setOcrText('');
+      setPasteText('');
       return replaceOperation(
         {
           ...result.state,
@@ -209,7 +269,7 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.title}>Ler pacotes</Text>
       <Text style={styles.subtitle}>
-        Aponte para o código de barras ou QR da etiqueta. Se não der, cadastre manualmente.
+        Escaneie o código e fotografe a etiqueta: o app identifica a transportadora e lê nome e endereço.
       </Text>
 
       {placement && (
@@ -240,6 +300,7 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
           <BigButton label="Cancelar leitura" variant="ghost" onPress={() => setScanning(false)} />
         </Card>
       ) : (
+        <>
         <BigButton
           label="Escanear código da etiqueta"
           onPress={async () => {
@@ -256,6 +317,21 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
             setScanning(true);
           }}
         />
+        <BigButton
+          label="Fotografar etiqueta (nome e endereço)"
+          variant="secondary"
+          onPress={() => void photographLabel()}
+        />
+        </>
+      )}
+
+      {code.trim() !== '' && address.trim() === '' && !scanning && (
+        <View style={styles.warning}>
+          <Text style={styles.warningText}>
+            Código lido{carrier.trim() ? ` (${carrier.trim()})` : ''}. Falta o endereço:
+          </Text>
+          <BigButton label="Fotografar etiqueta agora" onPress={() => void photographLabel()} />
+        </View>
       )}
 
       <Card>
@@ -329,8 +405,49 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
         </View>
       </Card>
 
+      {ocrText !== '' && (
+        <Card>
+          <Text style={styles.fieldLabel}>Texto lido da etiqueta (confira)</Text>
+          <Text style={styles.muted}>{ocrText}</Text>
+        </Card>
+      )}
+
+      {showPaste ? (
+        <Card>
+          <Field
+            label="Colar texto da etiqueta"
+            value={pasteText}
+            onChangeText={setPasteText}
+            placeholder="Cole aqui o texto copiado da etiqueta (Live Text do iPhone)"
+            multiline
+            autoCapitalize="sentences"
+          />
+          <BigButton
+            label="Usar este texto"
+            variant="secondary"
+            onPress={() => {
+              if (pasteText.trim()) applyLabelText(pasteText, 'paste');
+            }}
+          />
+        </Card>
+      ) : (
+        <BigButton
+          label="Colar texto da etiqueta"
+          variant="ghost"
+          onPress={() => setShowPaste(true)}
+        />
+      )}
+
       <BigButton label="Adicionar pacote" onPress={() => submit()} />
       <BigButton label="Ver organização" variant="secondary" onPress={() => go('organizacao')} />
+
+      {ocrBase64 && (
+        <LabelOcr
+          base64={ocrBase64}
+          onDone={onOcrDone}
+          onCancel={() => setOcrBase64(null)}
+        />
+      )}
 
       <Modal visible={valueModal} transparent animationType="slide">
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>

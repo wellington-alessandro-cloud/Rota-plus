@@ -461,3 +461,61 @@ describe('aprendizado de transportadora por confirmação manual', () => {
     assert.equal(detectCarrier('XYZABC999888777', learned), null);
   });
 });
+
+describe('banco de padrões de transportadoras do Brasil', () => {
+  it('reconhece Shopee Xpress BR + dígitos + letra final', () => {
+    assert.equal(detectCarrier('BR123456789012E'), 'Shopee');
+    assert.equal(detectCarrier('BR1234567890S'), 'Shopee');
+    assert.equal(detectCarrier('SPXBR123456789'), 'Shopee');
+  });
+
+  it('reconhece Correios, Amazon, Loggi, Azul, J&T, Buslog e LATAM', () => {
+    assert.equal(detectCarrier('AA123456789BR'), 'Correios');
+    assert.equal(detectCarrier('TBA123456789012'), 'Amazon');
+    assert.equal(detectCarrier('AM123456789LO'), 'Loggi');
+    assert.equal(detectCarrier('LGI-ME123456789BR'), 'Loggi');
+    assert.equal(detectCarrier('57712345678'), 'Azul Cargo');
+    assert.equal(detectCarrier('AZL-AK12345678'), 'Azul Cargo');
+    assert.equal(detectCarrier('8880001234567890'), 'J&T Express');
+    assert.equal(detectCarrier('BUS12345678'), 'Buslog');
+    assert.equal(detectCarrier('LTM12345678901'), 'LATAM Cargo');
+    assert.equal(detectCarrier('95712345678'), 'LATAM Cargo');
+    assert.equal(detectCarrier('SFX123456789BR'), 'Sequoia');
+  });
+
+  it('parser extrai nome/endereço de texto OCR de etiqueta Shopee', () => {
+    const ocr = [
+      'Shopee Xpress',
+      'Destinatário: Maria Silva',
+      'Rua das Flores, 123',
+      'Bairro: Centro',
+      'Joinville - SC',
+      'CEP: 89201-000',
+      'BR123456789012E',
+    ].join('\n');
+    const parsed = parseLabel(ocr);
+    assert.equal(parsed.structured, true);
+    assert.equal(parsed.recipient, 'Maria Silva');
+    assert.equal(parsed.address, 'Rua das Flores, 123');
+    assert.equal(parsed.neighborhood, 'Centro');
+    assert.equal(parsed.city, 'Joinville - SC');
+    assert.equal(parsed.cep, '89201-000');
+    assert.equal(detectCarrier(ocr), 'Shopee');
+    assert.equal(detectCarrier(parsed.code), 'Shopee');
+  });
+
+  it('parser aceita OCR sem vírgula no número e sem rótulo de nome', () => {
+    const ocr = [
+      'SPX',
+      'Joao Pereira',
+      'Avenida Brasil 1500',
+      'Bairro America',
+      'Joinville/SC',
+      '89204000',
+    ].join('\n');
+    const parsed = parseLabel(ocr);
+    assert.equal(parsed.recipient, 'Joao Pereira');
+    assert.match(parsed.address ?? '', /Avenida Brasil/);
+    assert.equal(parsed.cep, '89204-000');
+  });
+});

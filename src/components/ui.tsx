@@ -75,6 +75,7 @@ export function Field({
   placeholder,
   keyboardType,
   autoCapitalize,
+  multiline,
 }: {
   label: string;
   value: string;
@@ -82,6 +83,7 @@ export function Field({
   placeholder?: string;
   keyboardType?: 'default' | 'numeric' | 'decimal-pad';
   autoCapitalize?: 'none' | 'sentences' | 'characters' | 'words';
+  multiline?: boolean;
 }) {
   return (
     <View style={styles.field}>
@@ -93,7 +95,8 @@ export function Field({
         placeholderTextColor="#9AA79E"
         keyboardType={keyboardType ?? 'default'}
         autoCapitalize={autoCapitalize ?? 'sentences'}
-        style={styles.input}
+        multiline={multiline}
+        style={[styles.input, multiline && { minHeight: 96, textAlignVertical: 'top' }]}
       />
     </View>
   );

@@ -1,8 +1,9 @@
-// Parser do conteúdo escaneado da etiqueta (QR/código de barras).
-// Quando o QR traz dados estruturados (JSON, pares chave:valor ou texto
-// com CEP/rua/nome), extraímos receptor e endereço para preencher a tela.
-// Código de barras simples continua sendo só código (+ transportadora).
-// Isto NÃO é OCR: texto impresso na etiqueta não é lido por aqui.
+// Parser do conteúdo da etiqueta: QR/código escaneado, texto de OCR da
+// foto da etiqueta ou texto colado (Live Text). Quando há dados
+// estruturados (JSON, pares chave:valor ou texto com CEP/rua/nome),
+// extraímos receptor e endereço para preencher a tela. Código de barras
+// simples continua sendo só código (+ transportadora): ele não contém
+// endereço nem nome do cliente.
 
 export interface ParsedLabel {
   code: string;
@@ -87,22 +88,35 @@ function fromKeyValues(text: string): ParsedLabel | null {
   return Object.keys(obj).length >= 2 ? fromObject(obj, text) : null;
 }
 
+const CARRIER_WORDS =
+  /shopee|spx|amazon|mercado|correios|loggi|jadlog|total express|magalu|azul cargo|latam|buslog|sequoia|braspress|anjun|cainiao|aliexpress|shein|ifood|keeta|j&t|destinat|remetente|entrega|coleta/i;
+
 function fromFreeText(text: string): ParsedLabel | null {
   const cepMatch = text.match(CEP_RE);
-  // Rua/Av./Travessa etc. seguida de nome e número.
+  // Rua/Av./Travessa etc. seguida de nome e número (com ou sem vírgula,
+  // como o OCR costuma ler: "Rua das Flores 123").
   const streetMatch = text.match(
-    /\b(Rua|Av\.?|Avenida|Travessa|Alameda|Estrada|Rodovia|Praça|Beco)\s+[^,;\n|]+?,\s*\d+[A-Za-z]?\b/i,
+    /\b(Rua|Av\.?|Avenida|Travessa|Alameda|Estrada|Rodovia|Praça|Beco)\s+[^,;\n|]+?,?\s+\d+[A-Za-z]?\b/i,
   );
   if (!cepMatch && !streetMatch) return null;
 
   const lines = text.split(/[\n;|]+/).map((l) => l.trim()).filter(Boolean);
-  // Nome provável: primeira linha só com letras/espaços, sem dígitos e sem ser a rua.
-  const recipient = lines.find(
-    (l) =>
-      /^[\p{L}][\p{L} .'-]{4,60}$/u.test(l) &&
-      !/^(rua|av|avenida|travessa|alameda|estrada|rodovia|praça|beco|cep|bairro|cidade)\b/i.test(l) &&
-      l.split(' ').length >= 2,
-  );
+  // Rótulos típicos da etiqueta/OCR: "Destinatário: Maria Silva".
+  const labeled = (labels: string) => {
+    const m = text.match(new RegExp(`(?:${labels})\\s*[:\\-]\\s*([^\\n;|]+)`, 'i'));
+    return m?.[1].trim().replace(/\s+/g, ' ');
+  };
+  // Nome provável: rótulo explícito ou primeira linha só com
+  // letras/espaços, sem dígitos, sem ser rua nem nome de transportadora.
+  const recipient =
+    labeled('destinat[aá]rio|receptor|cliente|nome') ??
+    lines.find(
+      (l) =>
+        /^[\p{L}][\p{L} .'-]{4,60}$/u.test(l) &&
+        !/^(rua|av|avenida|travessa|alameda|estrada|rodovia|praça|beco|cep|bairro|cidade)\b/i.test(l) &&
+        !CARRIER_WORDS.test(l) &&
+        l.split(' ').length >= 2,
+    );
   // Cidade/UF no formato "Joinville - SC" ou "Joinville/SC".
   const cityMatch = text.match(/([\p{L}][\p{L} ]{2,40}?)\s*[-/]\s*([A-Z]{2})\b/u);
   // Bairro após "Bairro" ou entre a rua e o CEP, quando rotulado.
@@ -141,5 +155,21 @@ export function parseLabel(raw: string): ParsedLabel {
     }
   }
 
-  return fromKeyValues(text) ?? fromFreeText(text) ?? { code: text, structured: false };
+  const kv = fromKeyValues(text);
+  const free = fromFreeText(text);
+  if (kv && free) {
+    // OCR costuma misturar rótulos e texto livre: combina os dois,
+    // preferindo o campo rotulado quando existe.
+    return {
+      code: free.code !== text ? free.code : kv.code,
+      recipient: kv.recipient ?? free.recipient,
+      address: kv.address ?? free.address,
+      neighborhood: kv.neighborhood ?? free.neighborhood,
+      city: kv.city ?? free.city,
+      cep: kv.cep ?? free.cep,
+      carrier: kv.carrier ?? free.carrier,
+      structured: true,
+    };
+  }
+  return kv ?? free ?? { code: text, structured: false };
 }
