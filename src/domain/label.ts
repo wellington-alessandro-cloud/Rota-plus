@@ -24,6 +24,32 @@ export function formatCep(digits: string): string {
   return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
 }
 
+const VALID_UF = new Set([
+  'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA',
+  'PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO',
+]);
+
+/**
+ * Cidade confiável ou undefined. OCR de etiqueta costuma gerar lixo como
+ * "BR - SP" (país lido como cidade): nesses casos omitimos cidade/UF e
+ * deixamos o CEP completar via ViaCEP, em vez de gravar cidade errada.
+ */
+export function cleanCity(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const text = value.trim().replace(/\s+/g, ' ');
+  const match = text.match(/^(.+?)\s*[-/]\s*([A-Za-z]{2})$/);
+  const name = (match ? match[1] : text).trim();
+  const uf = match?.[2].toUpperCase();
+  if (uf && !VALID_UF.has(uf)) return undefined;
+  // Nome de cidade de verdade: 3+ letras, não é país/UF solta nem rua.
+  if (!/^[\p{L}][\p{L} .'-]{2,}$/u.test(name)) return undefined;
+  if (/^(br|brasil|brazil)$/i.test(name)) return undefined;
+  if (/^(rua|av|avenida|travessa|alameda|estrada|rodovia|praça|beco|bairro|cep)\b/i.test(name)) {
+    return undefined;
+  }
+  return uf ? `${name} - ${uf}` : name;
+}
+
 function clean(value: unknown): string | undefined {
   if (typeof value !== 'string' && typeof value !== 'number') return undefined;
   const text = String(value).trim().replace(/\s+/g, ' ');
@@ -68,7 +94,7 @@ function fromObject(obj: Record<string, unknown>, raw: string): ParsedLabel | nu
     recipient: find(['receptor', 'destinatario', 'destinatário', 'recipient', 'nome', 'name', 'cliente', 'receiver']),
     address,
     neighborhood: find(['bairro', 'neighborhood', 'district']),
-    city: find(['cidade', 'city', 'municipio', 'município']),
+    city: cleanCity(find(['cidade', 'city', 'municipio', 'município'])),
     cep: cepMatch ? formatCep(cepMatch[0]) : undefined,
     carrier: find(['transportadora', 'carrier', 'empresa', 'platform', 'plataforma']),
     structured: false,
@@ -131,7 +157,7 @@ function fromFreeText(text: string): ParsedLabel | null {
     recipient,
     address: streetMatch?.[0].trim(),
     neighborhood: neighborhoodMatch?.[1].trim(),
-    city: cityMatch ? `${cityMatch[1].trim()} - ${cityMatch[2]}` : undefined,
+    city: cityMatch ? cleanCity(`${cityMatch[1].trim()} - ${cityMatch[2]}`) : undefined,
     cep: cepMatch ? formatCep(cepMatch[0]) : undefined,
     structured: true,
   };

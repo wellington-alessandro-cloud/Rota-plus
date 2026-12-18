@@ -8,7 +8,14 @@ import {
   learnCarrierPattern,
 } from '../src/domain/carriers';
 import { lookupCep } from '../src/domain/cep';
-import { parseLabel } from '../src/domain/label';
+import {
+  fetchDirections,
+  formatDistance,
+  formatDuration,
+  osrmRouteUrl,
+  parseOsrmRoute,
+} from '../src/domain/directions';
+import { cleanCity, parseLabel } from '../src/domain/label';
 import { assignLots, canReorganize, groupByLot, reorganize } from '../src/domain/lots';
 import {
   addPackage,
@@ -517,5 +524,79 @@ describe('banco de padrões de transportadoras do Brasil', () => {
     assert.equal(parsed.recipient, 'Joao Pereira');
     assert.match(parsed.address ?? '', /Avenida Brasil/);
     assert.equal(parsed.cep, '89204-000');
+  });
+});
+
+describe('mapa e rota (OSRM)', () => {
+  it('monta a URL do OSRM com lng,lat e steps', () => {
+    const url = osrmRouteUrl({ lat: -26.3, lng: -48.85 }, { lat: -26.25, lng: -48.83 });
+    assert.match(url, /^https:\/\/router\.project-osrm\.org\/route\/v1\/driving\/-48\.85,-26\.3;-48\.83,-26\.25\?/);
+    assert.match(url, /overview=full/);
+    assert.match(url, /geometries=geojson/);
+    assert.match(url, /steps=true/);
+  });
+
+  it('extrai distância, tempo, linha e instrução da resposta', () => {
+    const route = parseOsrmRoute({
+      routes: [
+        {
+          distance: 4321,
+          duration: 780,
+          geometry: { coordinates: [[-48.85, -26.3], [-48.84, -26.28], [-48.83, -26.25]] },
+          legs: [
+            {
+              steps: [
+                { name: 'Rua A', maneuver: { type: 'depart', modifier: 'straight' } },
+                { name: 'Rua Dona Francisca', maneuver: { type: 'turn', modifier: 'right' } },
+                { name: '', maneuver: { type: 'arrive' } },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    assert.ok(route);
+    assert.equal(route.distanceMeters, 4321);
+    assert.equal(route.durationSeconds, 780);
+    assert.deepEqual(route.points[0], { lat: -26.3, lng: -48.85 });
+    assert.equal(route.instruction, 'Vire à direita na Rua Dona Francisca');
+    assert.equal(formatDistance(4321), '4,3 km');
+    assert.equal(formatDistance(350), '350 m');
+    assert.equal(formatDuration(780), '13 min');
+  });
+
+  it('resposta inválida ou falha de rede retorna null (fallback)', async () => {
+    assert.equal(parseOsrmRoute({ routes: [] }), null);
+    assert.equal(parseOsrmRoute(null), null);
+    const offline = await fetchDirections({ lat: 0, lng: 0 }, { lat: 1, lng: 1 }, async () => {
+      throw new Error('sem rede');
+    });
+    assert.equal(offline, null);
+  });
+});
+
+describe('limpeza de cidade/UF do OCR', () => {
+  it('não monta cidade "BR - SP" nem UF inválida', () => {
+    assert.equal(cleanCity('BR - SP'), undefined);
+    assert.equal(cleanCity('Brasil - SP'), undefined);
+    assert.equal(cleanCity('Joinville - XX'), undefined);
+    assert.equal(cleanCity('BR'), undefined);
+    assert.equal(cleanCity('Joinville - SC'), 'Joinville - SC');
+    assert.equal(cleanCity('São Paulo - SP'), 'São Paulo - SP');
+  });
+
+  it('etiqueta com "BR - SP" não grava cidade errada (CEP completa)', () => {
+    const ocr = [
+      'Shopee Xpress',
+      'Destinatário: Maria Silva',
+      'Rua Dona Francisca, 1000',
+      'Zona Industrial Norte, BR - SP',
+      'CEP: 89219-600',
+      'BR123456789012E',
+    ].join('\n');
+    const parsed = parseLabel(ocr);
+    assert.equal(parsed.city, undefined);
+    assert.equal(parsed.cep, '89219-600');
+    assert.match(parsed.address ?? '', /Rua Dona Francisca/);
   });
 });

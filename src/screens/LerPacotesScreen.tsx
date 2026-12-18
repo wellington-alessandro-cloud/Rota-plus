@@ -49,7 +49,6 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
   const [placement, setPlacement] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [ocrBase64, setOcrBase64] = useState<string | null>(null);
-  const [ocrText, setOcrText] = useState('');
   const [pasteText, setPasteText] = useState('');
   const [showPaste, setShowPaste] = useState(false);
 
@@ -98,13 +97,15 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
       setCep(parsed.cep);
       void fillFromCep(parsed.cep);
     }
+    // Sem lista do texto lido: preenche os campos e avisa curto.
     setNotice(
       parsed.structured
-        ? 'Dados da etiqueta preenchidos. Confira receptor e endereço antes de adicionar.'
+        ? 'Etiqueta lida — confira os campos.'
         : source === 'scan'
-          ? 'Código lido. Ele não traz endereço: toque em Fotografar etiqueta para ler nome e endereço.'
-          : 'Não consegui extrair nome/endereço desse texto. Confira a foto ou complete manualmente (o CEP ajuda).',
+          ? 'Código lido. Fotografe a etiqueta para nome e endereço.'
+          : 'Não consegui ler nome/endereço. Tente outra foto ou complete manualmente.',
     );
+    if (source === 'paste' && parsed.structured) setShowPaste(false);
     return parsed;
   };
 
@@ -136,7 +137,6 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
       setShowPaste(true);
       return;
     }
-    setOcrText(text);
     applyLabelText(text, 'ocr');
   };
 
@@ -233,7 +233,6 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
       setNeighborhood('');
       setValueModal(false);
       setValueText('');
-      setOcrText('');
       setPasteText('');
       return replaceOperation(
         {
@@ -405,12 +404,6 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
         </View>
       </Card>
 
-      {ocrText !== '' && (
-        <Card>
-          <Text style={styles.fieldLabel}>Texto lido da etiqueta (confira)</Text>
-          <Text style={styles.muted}>{ocrText}</Text>
-        </Card>
-      )}
 
       {showPaste ? (
         <Card>
@@ -430,13 +423,7 @@ export default function LerPacotesScreen({ go }: ScreenProps) {
             }}
           />
         </Card>
-      ) : (
-        <BigButton
-          label="Colar texto da etiqueta"
-          variant="ghost"
-          onPress={() => setShowPaste(true)}
-        />
-      )}
+      ) : null}
 
       <BigButton label="Adicionar pacote" onPress={() => submit()} />
       <BigButton label="Ver organização" variant="secondary" onPress={() => go('organizacao')} />

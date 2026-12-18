@@ -85,10 +85,12 @@ npm test           # testes automatizados do domínio
    coordenadas, a ordem usa vizinho mais próximo + melhoria 2-opt; sem
    coordenadas, ordem manual com setas para reordenar.
 8. **Navegação**: próxima parada com transportadora, endereço, código e onde
-   pegar o pacote; localização real com permissão e distância estimada;
-   botões grandes Navegar, Entregue e Problema. Navegar oferece o GPS do
-   Rota+ (tela interna simples) ou Waze/Google Maps/Apple Maps, salvando a
-   preferência.
+   pegar o pacote; localização real com permissão; botões grandes Navegar,
+   Entregue e Problema. O **GPS do Rota+ abre mapa de verdade dentro do
+   app** (Apple Maps no iPhone) com a rota viária desenhada até a parada,
+   distância, tempo estimado e próxima instrução, acompanhando a posição
+   com botão de recentrar; Waze/Google Maps/Apple Maps continuam como
+   opção, com a preferência salva.
 9. **Problema**: exige justificativa da lista e foto da etiqueta ou do local;
    alerta para depositar em local seguro com foto ou devolver à coleta.
    Não entregue não entra no total e aparece como valor não recebido.
@@ -104,10 +106,14 @@ npm test           # testes automatizados do domínio
   lê nome e endereço impressos com Tesseract.js (português) rodando numa
   WebView no próprio aparelho, sem chave de API; só os arquivos do motor
   são baixados de CDN, então a primeira leitura precisa de internet e a
-  foto precisa estar nítida e enquadrada. O texto lido é mostrado para
-  conferência e os campos podem ser corrigidos antes de salvar — OCR
-  erra, principalmente em etiqueta amassada ou com pouca luz. Se falhar,
-  dá para colar o texto copiado pelo Live Text do iPhone. Importante: o
+  foto precisa estar nítida e enquadrada. A leitura **preenche direto só
+  os campos necessários** (receptor, endereço, bairro, cidade/UF, CEP,
+  transportadora/código) com um aviso curto — sem lista do texto lido
+  poluindo a tela; os campos seguem editáveis porque OCR erra,
+  principalmente em etiqueta amassada ou com pouca luz. Só se a leitura
+  falhar aparece o campo para colar o texto copiado pelo Live Text do
+  iPhone. Cidade/UF duvidosas do OCR (ex.: "BR - SP") são descartadas e
+  o CEP completa via ViaCEP. Importante: o
   código de barras sozinho NÃO contém endereço nem nome do cliente; ele
   só identifica o pacote e, pelo padrão do código, a transportadora
   (banco de padrões do Brasil em `src/domain/carriers.ts`: Shopee Xpress
@@ -115,15 +121,19 @@ npm test           # testes automatizados do domínio
   Azul 577, LATAM 957/LTM, Buslog, J&T 888000/JT, Sequoia, Cainiao LP
   etc.). Formatos fracos/genéricos não são chutados: dependem do nome
   lido na etiqueta ou do aprendizado por confirmação.
-- **Sem geocodificação**: pacotes cadastrados manualmente não têm coordenadas,
-  então a ordenação automática por distância só vale para pacotes com
-  coordenadas (demonstração). Sem coordenadas, a ordem é manual.
-- **Sem trânsito e sem GPS curva a curva real**: a tela interna do GPS do
-  Rota+ é uma visão simples da próxima parada; para instruções de trânsito,
-  use Waze/Google Maps pelo botão Navegar.
+- **Geocodificação no mapa**: o GPS do Rota+ localiza o endereço da
+  parada pelo geocodificador do aparelho; a ordenação automática da rota
+  inteira continua valendo só para pacotes com coordenadas salvas
+  (demonstração) — sem coordenadas, a ordem das paradas é manual.
+- **Mapa real, tempo sem trânsito**: a rota viária vem do OSRM público
+  (gratuito, sem chave), que não conhece trânsito em tempo real; o tempo
+  exibido é estimativa de fluxo livre e está rotulado assim. Sem
+  internet, o mapa mostra linha reta tracejada até o destino. Para
+  trânsito ao vivo, Waze/Google Maps seguem como opção.
 - **Sem integrações oficiais** com Mercado Livre, Amazon, Shopee etc.
 - **Sem pagamentos**: o plano pago é apenas uma demonstração interna.
-- Distâncias são estimativas em linha reta (haversine), não distância viária.
+- Fora do mapa, distâncias são estimativas em linha reta (haversine); no
+  mapa, a distância é a da rota viária do OSRM.
 
 ## Estrutura
 

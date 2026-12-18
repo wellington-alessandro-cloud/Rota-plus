@@ -3,6 +3,7 @@ import * as Location from 'expo-location';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Image, Linking, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 
+import RouteMap from '../components/RouteMap';
 import { BigButton, Card, CarrierChip, colors, styles } from '../components/ui';
 import { canReorganize, lotLocation } from '../domain/lots';
 import {
@@ -91,7 +92,10 @@ export default function NavegacaoScreen({ go }: ScreenProps) {
     );
   }
 
-  const fullAddress = `${nextStop.address}, ${nextStop.neighborhood}, ${nextStop.city}`;
+  const fullAddress = [nextStop.address, nextStop.neighborhood, nextStop.city]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(', ');
   const distanceKm =
     location && nextStop.coords ? haversineKm(location, nextStop.coords) : undefined;
 
@@ -195,23 +199,39 @@ export default function NavegacaoScreen({ go }: ScreenProps) {
       )}
 
       {internalGps ? (
-        <Card>
-          <Text style={{ fontSize: 15, fontWeight: '800', color: colors.primary }}>
-            GPS do Rota+ — visão simples
-          </Text>
-          <Text style={{ fontSize: 64, textAlign: 'center', color: colors.primary }}>⬆</Text>
-          <Text style={{ fontSize: 22, fontWeight: '900', color: colors.text, textAlign: 'center' }}>
-            {distanceKm !== undefined
-              ? `Faltam cerca de ${distanceKm.toFixed(1).replace('.', ',')} km`
-              : 'Siga para o endereço abaixo'}
-          </Text>
-          <Text style={[styles.subtitle, { textAlign: 'center' }]}>{fullAddress}</Text>
-          <Text style={[styles.muted, { textAlign: 'center' }]}>
-            Navegação curva a curva ainda não está ativa nesta versão. Para instruções de
-            trânsito, abra Waze ou Google Maps no botão Navegar.
-          </Text>
-          <BigButton label="Sair da visão GPS" variant="ghost" onPress={() => setInternalGps(false)} />
-        </Card>
+        <>
+          <RouteMap
+            address={fullAddress}
+            destinationCoords={nextStop.coords}
+            destinationLabel={`${nextStop.packages[0]?.lotCode ?? 'Destino'} • ${nextStop.packages
+              .map((pkg) => pkg.carrier)
+              .join(' + ')}`}
+            location={location}
+            onLocation={setLocation}
+          />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <BigButton label="Waze" variant="secondary" onPress={() => void openMap('waze')} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <BigButton
+                label="Google Maps"
+                variant="secondary"
+                onPress={() => void openMap('google')}
+              />
+            </View>
+            {Platform.OS === 'ios' && (
+              <View style={{ flex: 1 }}>
+                <BigButton
+                  label="Apple Maps"
+                  variant="secondary"
+                  onPress={() => void openMap('apple')}
+                />
+              </View>
+            )}
+          </View>
+          <BigButton label="Sair do mapa" variant="ghost" onPress={() => setInternalGps(false)} />
+        </>
       ) : (
         <Card>
           <Text style={styles.muted}>Próxima entrega</Text>
@@ -262,7 +282,7 @@ export default function NavegacaoScreen({ go }: ScreenProps) {
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
           <View style={{ backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 12 }}>
             <Text style={{ fontSize: 20, fontWeight: '900', color: colors.text }}>Abrir navegação em</Text>
-            <BigButton label="GPS do Rota+ (tela interna)" onPress={() => chooseMap('rota')} />
+            <BigButton label="GPS do Rota+ (mapa e rota)" onPress={() => chooseMap('rota')} />
             <BigButton label="Waze (aplicativo externo)" variant="secondary" onPress={() => chooseMap('waze')} />
             <BigButton label="Google Maps (aplicativo externo)" variant="secondary" onPress={() => chooseMap('google')} />
             {Platform.OS === 'ios' && (
